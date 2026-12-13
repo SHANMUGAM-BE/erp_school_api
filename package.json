@@ -1,0 +1,32 @@
+{
+  "name": "erp-school-api",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "setup:env": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/setup-env.ps1",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "npm run build && node --test"
+  },
+  "dependencies": {
+    "@hapi/boom": "^10.0.1",
+    "@hapi/hapi": "^21.4.0",
+    "@scalar/api-reference": "^1.88.0",
+    "bcryptjs": "^3.0.2",
+    "dotenv": "^16.4.7",
+    "joi": "^17.13.3",
+    "jsonwebtoken": "^9.0.2",
+    "mssql": "^11.0.1",
+    "msnodesqlv8": "^6.3.1"
+  },
+  "devDependencies": {
+    "@types/bcryptjs": "^2.4.6",
+    "@types/jsonwebtoken": "^9.0.9",
+    "@types/node": "^22.13.4",
+    "@types/mssql": "^9.1.7",
+    "tsx": "^4.19.3",
+    "typescript": "^5.7.3"
+  }
+}
