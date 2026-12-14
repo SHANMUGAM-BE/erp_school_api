@@ -1,7 +1,7 @@
 # School ERP API — Technical Analysis
 
 **Assessment date:** 2026-12-14  
-**Scope:** `erp_school_api` source, package/configuration files and tests, plus the sibling `database` SQL scripts referenced by the API README. `node_modules`, generated `dist` output, and `.env` contents were excluded. No application code was changed.
+**Scope:** `erp_school_api` source, package/configuration files and tests, plus the sibling `database` SQL scripts referenced by the API README. `node_modules`, generated `dist` output, and `.env` contents were excluded. No application code was changed during the assessment that produced this report. The Auth module was refactored afterward; this document remains the pre-refactor baseline.
 
 ## 1. Executive summary
 

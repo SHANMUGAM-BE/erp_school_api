@@ -1,7 +1,1 @@
-export interface AuthCredentials {
-  userId: string;
-  schoolId: string;
-  tenantId: string;
-  roles: string[];
-  permissions: string[];
-}
+export type { AuthCredentials } from "../domain/auth/auth-credentials";

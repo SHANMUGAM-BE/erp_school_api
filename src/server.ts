@@ -1,23 +1,39 @@
 import Hapi from "@hapi/hapi";
-import Boom from "@hapi/boom";
-import jwt from "jsonwebtoken";
-import { env } from "./config/env";
-import { closePool, getPool } from "./config/db";
-import { openApi } from "./config/openapi";
-import { registerAdminRoutes } from "./routes/admin.routes";
-import { registerAuthRoutes } from "./routes/auth.routes";
-import { registerDashboardRoutes } from "./routes/dashboard.routes";
 import { registerDocsRoutes } from "./routes/docs.routes";
-import type { AuthCredentials } from "./shared/types";
-import { logger } from "./utility/logger";
+import { registerAuthRoutes } from "./presentation/hapi/auth/auth.routes";
+import { registerAccessTokenStrategy } from "./presentation/hapi/auth/access-token-strategy";
+import { registerDashboardRoutes } from "./presentation/hapi/dashboard/dashboard.routes";
+import { registerSchoolRoutes } from "./presentation/hapi/schools/school.routes";
+import { registerSettingsRoutes } from "./presentation/hapi/settings/settings.routes";
+import { registerRoleRoutes } from "./presentation/hapi/roles/role.routes";
+import { registerUsersRoutes } from "./presentation/hapi/users/users.routes";
+import { registerAuditRoutes } from "./presentation/hapi/audit/audit.routes";
+import type { AuthPresentationDependencies } from "./presentation/hapi/auth/auth-dependencies";
+import type { ServerConfiguration } from "./presentation/hapi/server-configuration";
+import type { GetDashboardSummary } from "./application/dashboard/use-cases/get-summary";
+import type { SchoolUseCases } from "./application/schools/school-use-cases";
+import type { SettingsUseCases } from "./application/settings/settings-use-cases";
+import type { RoleUseCases } from "./application/roles/role-use-cases";
+import type { UserUseCases } from "./application/users/user-use-cases";
+import type { ListAuditLogs } from "./application/audit/use-cases/list-audit-logs";
+import { registerGlobalResponseHandler } from "./presentation/hapi/shared/global-response-handler";
 
-export async function createServer() {
+export async function createServer(
+  configuration: ServerConfiguration,
+  auth: AuthPresentationDependencies,
+  getDashboardSummary: GetDashboardSummary,
+  schools: SchoolUseCases,
+  settings: SettingsUseCases,
+  roles: RoleUseCases,
+  users: UserUseCases,
+  listAuditLogs: ListAuditLogs,
+) {
   const server = Hapi.server({
-    host: env.HOST,
-    port: env.PORT,
+    host: configuration.host,
+    port: configuration.port,
     routes: {
       cors: {
-        origin: [env.WEB_ORIGIN],
+        origin: [configuration.webOrigin],
         headers: ["Accept", "Authorization", "Content-Type"],
         additionalHeaders: ["X-Request-Id"],
       },
@@ -28,74 +44,9 @@ export async function createServer() {
     },
   });
 
-  server.auth.scheme("jwt", () => ({
-    authenticate: async (request, h) => {
-      const authorization = String(request.headers.authorization ?? "");
-      if (!authorization?.startsWith("Bearer "))
-        throw Boom.unauthorized("Bearer token required.");
-      try {
-        const claims = jwt.verify(
-          authorization.slice(7),
-          env.JWT_ACCESS_SECRET,
-        ) as jwt.JwtPayload & AuthCredentials & { tokenType?: string };
-        if (
-          claims.tokenType !== "access" ||
-          !claims.userId ||
-          !claims.schoolId ||
-          !claims.tenantId
-        )
-          throw Boom.unauthorized("Invalid access token.");
-        return h.authenticated({ credentials: claims });
-      } catch {
-        throw Boom.unauthorized("Invalid or expired access token.");
-      }
-    },
-  }));
-  server.auth.strategy("jwt", "jwt");
+  registerAccessTokenStrategy(server, auth.authenticateAccessToken);
 
-  server.ext("onPreResponse", (request, h) => {
-    const response = request.response;
-    const securityHeaders = {
-      "X-Content-Type-Options": "nosniff",
-      "X-Frame-Options": "DENY",
-      "Referrer-Policy": "no-referrer",
-      "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
-      "Content-Security-Policy":
-        "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://unpkg.com 'unsafe-inline'; style-src 'self' https://unpkg.com 'unsafe-inline'; connect-src 'self'",
-    };
-    if (response instanceof Error && "isBoom" in response && response.isBoom) {
-      Object.assign(
-        (response as Error & { output: { headers: Record<string, string> } })
-          .output.headers,
-        securityHeaders,
-      );
-      return h.continue;
-    }
-    if (
-      response instanceof Error &&
-      !("isBoom" in response) &&
-      "statusCode" in response
-    ) {
-      const statusCode =
-        Number((response as Error & { statusCode: number }).statusCode) || 500;
-      const errorResponse = response as Error;
-      return h
-        .response({
-          statusCode,
-          error: statusCode >= 500 ? "Internal Server Error" : "Request Error",
-          message:
-            statusCode >= 500
-              ? "The request could not be completed."
-              : errorResponse.message,
-        })
-        .code(statusCode);
-    }
-    if ("header" in response && typeof response.header === "function") {
-      for (const [name, value] of Object.entries(securityHeaders))
-        response.header(name, value);
-    }
-    return h.continue;
-  });
+  registerGlobalResponseHandler(server);
 
   server.route({
     method: "GET",
@@ -103,34 +54,13 @@ export async function createServer() {
     options: { auth: false },
     handler: (_request, h) => h.response({ status: "ok" }).code(200),
   });
-  registerAuthRoutes(server);
-  registerDashboardRoutes(server);
-  registerAdminRoutes(server);
+  registerAuthRoutes(server, auth.useCases);
+  registerDashboardRoutes(server, getDashboardSummary);
+  registerSchoolRoutes(server, schools);
+  registerSettingsRoutes(server, settings);
+  registerRoleRoutes(server, roles);
+  registerUsersRoutes(server, users);
+  registerAuditRoutes(server, listAuditLogs);
   registerDocsRoutes(server);
   return server;
 }
-
-async function start() {
-  try {
-    await getPool();
-    const server = await createServer();
-    await server.start();
-    logger.info(`API listening at ${server.info.uri}`);
-    const shutdown = async () => {
-      await server.stop({ timeout: 5000 });
-      await closePool();
-      process.exit(0);
-    };
-    process.once("SIGINT", shutdown);
-    process.once("SIGTERM", shutdown);
-  } catch (error) {
-    logger.error(
-      "API startup failed",
-      error instanceof Error ? error.message : "Unknown error",
-    );
-    await closePool();
-    process.exitCode = 1;
-  }
-}
-
-if (require.main === module) void start();
